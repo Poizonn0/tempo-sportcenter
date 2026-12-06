@@ -4,12 +4,13 @@ import os
 import secrets
 import csv
 import io
+import hashlib
+import hmac
 from datetime import date, datetime, time, timedelta
 from functools import wraps
 from pathlib import Path
 
 from flask import Flask, abort, flash, g, make_response, redirect, render_template, request, session, url_for
-from werkzeug.security import check_password_hash, generate_password_hash
 
 if not os.environ.get("SPORTCENTER_CLOUDFLARE_WORKER"):
     import sqlite3
@@ -23,6 +24,27 @@ secret_key = os.environ.get("SPORTCENTER_SECRET")
 if not os.environ.get("SPORTCENTER_CLOUDFLARE_WORKER") and not secret_key:
     secret_key = secrets.token_urlsafe(48)
 app.config.update(SECRET_KEY=secret_key, SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax")
+
+
+def hash_password(password, salt=None):
+    """Create a salted SHA-256 digest using primitives available in Workers Python."""
+    salt = salt or secrets.token_hex(16)
+    digest = hashlib.sha256((salt + password).encode("utf-8")).hexdigest()
+    return f"tempo-sha256${salt}${digest}"
+
+
+def verify_password(stored_hash, password):
+    """Check Tempo hashes and gracefully handle legacy Werkzeug hashes."""
+    if stored_hash.startswith("tempo-sha256$"):
+        _, salt, digest = stored_hash.split("$", 2)
+        actual = hashlib.sha256((salt + password).encode("utf-8")).hexdigest()
+        return hmac.compare_digest(actual, digest)
+    try:
+        from werkzeug.security import check_password_hash
+        return check_password_hash(stored_hash, password)
+    except (AttributeError, ValueError):
+        # Older accounts may use scrypt/PBKDF2, which Pyodide's hashlib lacks.
+        return False
 
 
 @app.template_filter("datetime")
@@ -78,7 +100,7 @@ def init_db():
     """)
     if conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
         conn.execute("INSERT INTO users(name,email,password_hash,role,phone) VALUES(?,?,?,?,?)",
-                     ("Администратор", "admin@sportcenter.local", generate_password_hash("admin123"), "admin", ""))
+                     ("Администратор", "admin@sportcenter.local", hash_password("admin123", "tempoAdminSalt2026"), "admin", ""))
     if conn.execute("SELECT COUNT(*) FROM classes").fetchone()[0] == 0:
         samples = [
             ("Йога: баланс и дыхание", "Йога", "Мягкая практика для гибкости, осанки и спокойствия.", "Алия Садыкова", 9, 60, 14, "Зал Mind"),
@@ -163,7 +185,7 @@ def register():
         else:
             try:
                 cur = db().execute("INSERT INTO users(name,email,password_hash,phone) VALUES(?,?,?,?)",
-                                   (name, email.lower(), generate_password_hash(password), phone))
+                                   (name, email.lower(), hash_password(password), phone))
                 db().commit()
                 session["user_id"] = cur.lastrowid
                 flash("Аккаунт создан. Добро пожаловать!", "success")
@@ -185,7 +207,7 @@ def login():
         return redirect(url_for("home"))
     if request.method == "POST":
         user = db().execute("SELECT * FROM users WHERE email=?", (request.form.get("email", "").strip().lower(),)).fetchone()
-        if user and check_password_hash(user["password_hash"], request.form.get("password", "")):
+        if user and verify_password(user["password_hash"], request.form.get("password", "")):
             session.clear()
             session["user_id"] = user["id"]
             return redirect(request.args.get("next") or url_for("home"))
