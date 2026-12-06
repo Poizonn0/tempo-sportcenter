@@ -82,3 +82,11 @@ body{background:var(--bg);color:var(--text)}.topbar{background:#f8fbff;border-bo
 :root[data-theme="dark"] .theme-toggle:hover{background:#243b59;border-color:#5b83b0}
 :root[data-theme="dark"] .flash.success{background:#15283d}
 :root[data-theme="dark"] .error-page h1{color:#edf4ff}
+:root[data-theme="dark"] .tempo-match{background:linear-gradient(120deg,#17273d,#142137 58%,#192b43);border-color:#2a405d}
+:root[data-theme="dark"] .match-copy h2{color:#eaf2ff}
+:root[data-theme="dark"] .match-copy h2 em{color:#8fc3ff}
+:root[data-theme="dark"] .match-copy p{color:#a6b7cc}
+:root[data-theme="dark"] .match-options a{background:#17263a;border-color:#334761;color:#eaf2ff}
+:root[data-theme="dark"] .match-options a:hover{border-color:#79b4ff;background:#1a2d46}
+:root[data-theme="dark"] .match-options a>span{color:#8fc3ff}
+:root[data-theme="dark"] .match-options small{color:#9aabc2}
