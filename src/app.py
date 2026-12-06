@@ -294,7 +294,9 @@ def admin():
              "bookings": conn.execute("SELECT COUNT(*) FROM bookings b JOIN classes c ON c.id=b.class_id WHERE c.starts_at>=?", (datetime.now().isoformat(timespec="minutes"),)).fetchone()[0]}
     bookings = conn.execute("""SELECT u.name,u.email,c.title,c.starts_at,c.coach FROM bookings b
     JOIN users u ON u.id=b.user_id JOIN classes c ON c.id=b.class_id ORDER BY c.starts_at LIMIT 100""").fetchall()
-    classes = conn.execute("SELECT * FROM classes ORDER BY starts_at").fetchall()
+    classes = conn.execute("""SELECT c.*,
+      (SELECT COUNT(*) FROM bookings b WHERE b.class_id=c.id) AS booked
+      FROM classes c ORDER BY c.starts_at""").fetchall()
     users = conn.execute("SELECT id,name,email,phone,role,created_at FROM users ORDER BY created_at DESC").fetchall()
     return render_template("admin.html", stats=stats, bookings=bookings, classes=classes, users=users)
 
@@ -315,6 +317,35 @@ def create_class():
         flash("Занятие добавлено в расписание.", "success")
     except (ValueError, TypeError):
         flash("Проверьте поля занятия, время и вместимость.", "error")
+    return redirect(url_for("admin") + "#classes")
+
+
+@app.post("/admin/class/<int:class_id>/update")
+@admin_required
+def update_class(class_id):
+    form = request.form
+    try:
+        starts = datetime.fromisoformat(form.get("starts_at", ""))
+        title, category, coach = (form.get(k, "").strip() for k in ("title", "category", "coach"))
+        duration, capacity = int(form.get("duration", 60)), int(form.get("capacity", 12))
+        current = db().execute("SELECT COUNT(*) FROM bookings WHERE class_id=?", (class_id,)).fetchone()
+        if not current:
+            abort(404)
+        booked = current[0]
+        if (not title or not category or not coach or starts < datetime.now()
+                or duration < 15 or duration > 240 or capacity < max(1, booked) or capacity > 100):
+            raise ValueError
+        cursor = db().execute("""UPDATE classes SET title=?,category=?,description=?,coach=?,starts_at=?,
+          duration=?,capacity=?,room=? WHERE id=?""",
+          (title, category, form.get("description", "").strip(), coach,
+           starts.isoformat(timespec="minutes"), duration, capacity,
+           form.get("room", "Зал 1").strip() or "Зал 1", class_id))
+        db().commit()
+        if not cursor.rowcount:
+            abort(404)
+        flash("Изменения занятия сохранены.", "success")
+    except (ValueError, TypeError):
+        flash("Проверьте поля: дата должна быть в будущем, длительность — 15–240 минут, вместимость — не меньше числа записавшихся.", "error")
     return redirect(url_for("admin") + "#classes")
 
 
